@@ -17,33 +17,56 @@ jobs:
           authkey: ${{ secrets.TS_AUTHKEY }}
           hostname: pc-windows
 
+      - name: Verificar Tailscale
+        shell: powershell
+        run: |
+          $ts = "C:\Program Files\Tailscale\tailscale.exe"
+          & $ts status
+          Write-Host "IP: $(& $ts ip -4)"
+
       - name: Criar usuário e ativar RDP
         shell: powershell
         run: |
+          $ErrorActionPreference = 'Continue'
           net user felipe12345 "MinhaSenha123!" /add
           net localgroup Administrators felipe12345 /add
           net localgroup "Remote Desktop Users" felipe12345 /add
 
           Set-ItemProperty 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name fDenyTSConnections -Value 0
-          Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
+          Enable-NetFirewallRule -DisplayGroup "Remote Desktop" -ErrorAction SilentlyContinue
+          New-NetFirewallRule -DisplayName "RDP-Tailscale" -Direction Inbound -Protocol TCP -LocalPort 3389 -Action Allow -Profile Any -ErrorAction SilentlyContinue
           Set-Service TermService -StartupType Automatic
           Start-Service TermService
+          exit 0
 
       - name: Otimizar (modo leve)
         shell: powershell
         run: |
-          # Desempenho visual máximo
-          New-Item 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects' -Force | Out-Null
-          Set-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects' -Name VisualFXSetting -Value 2
+          $ErrorActionPreference = 'Continue'
+          try {
+            New-Item 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects' -Force | Out-Null
+            Set-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects' -Name VisualFXSetting -Value 2
+          } catch { Write-Host "Visual: ignorado" }
 
-          # Desativar serviços pesados
           foreach ($s in 'SysMain','WSearch','wuauserv','DiagTrack') {
-            Stop-Service $s -Force -ErrorAction SilentlyContinue
-            Set-Service $s -StartupType Disabled -ErrorAction SilentlyContinue
+            try {
+              Stop-Service $s -Force -ErrorAction SilentlyContinue
+              Set-Service $s -StartupType Disabled -ErrorAction SilentlyContinue
+            } catch {}
           }
 
-          # Defender em tempo real (pode ser bloqueado pelo sistema)
-          try { Set-MpPreference -DisableRealtimeMonitoring $true } catch {}
+          try { Set-MpPreference -DisableRealtimeMonitoring $true } catch { Write-Host "Defender: ignorado" }
+          try { powercfg /setactive SCHEME_MIN 2>&1 | Out-Null } catch {}
+          exit 0
 
-          # Plano de energia de alto desempenho
-          powercfg /setactive 8c5e7fda-e8bf-4a
+      - name: Mostrar endereço
+        shell: powershell
+        run: |
+          $ip = & "C:\Program Files\Tailscale\tailscale.exe" ip -4
+          Write-Host "RDP em: $ip (ou pc-windows)"
+          Write-Host "Usuario: felipe12345"
+          exit 0
+
+      - name: Manter ligado
+        shell: powershell
+        run: Start-Sleep -Seconds ([int]"${{ github.event.inputs.minutos }}" * 60)
