@@ -1,0 +1,49 @@
+name: PC Windows
+on:
+  workflow_dispatch:
+    inputs:
+      minutos:
+        description: "Tempo ligado (máx 340)"
+        default: "300"
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 350
+    steps:
+      - name: Conectar ao Tailscale
+        uses: tailscale/github-action@v3
+        with:
+          authkey: ${{ secrets.TS_AUTHKEY }}
+          hostname: pc-windows
+
+      - name: Criar usuário e ativar RDP
+        shell: powershell
+        run: |
+          net user felipe12345 "MinhaSenha123!" /add
+          net localgroup Administrators felipe12345 /add
+          net localgroup "Remote Desktop Users" felipe12345 /add
+
+          Set-ItemProperty 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name fDenyTSConnections -Value 0
+          Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
+          Set-Service TermService -StartupType Automatic
+          Start-Service TermService
+
+      - name: Otimizar (modo leve)
+        shell: powershell
+        run: |
+          # Desempenho visual máximo
+          New-Item 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects' -Force | Out-Null
+          Set-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects' -Name VisualFXSetting -Value 2
+
+          # Desativar serviços pesados
+          foreach ($s in 'SysMain','WSearch','wuauserv','DiagTrack') {
+            Stop-Service $s -Force -ErrorAction SilentlyContinue
+            Set-Service $s -StartupType Disabled -ErrorAction SilentlyContinue
+          }
+
+          # Defender em tempo real (pode ser bloqueado pelo sistema)
+          try { Set-MpPreference -DisableRealtimeMonitoring $true } catch {}
+
+          # Plano de energia de alto desempenho
+          powercfg /setactive 8c5e7fda-e8bf-4a
